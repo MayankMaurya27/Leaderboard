@@ -115,3 +115,29 @@ CREATE TABLE IF NOT EXISTS jp_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_jp_sessions_expires_at ON jp_sessions(expires_at);
 
+CREATE TABLE IF NOT EXISTS jp_pull_requests (
+	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	repo_full_name text NOT NULL,
+	pr_number integer NOT NULL,
+	pr_url text NOT NULL UNIQUE,
+	title text NOT NULL DEFAULT '',
+	body text NOT NULL DEFAULT '',
+	author_login text NOT NULL DEFAULT '',
+	head_sha text,
+	head_ref text,
+	head_repo_full_name text,
+	head_repo_description text NOT NULL DEFAULT '',
+	state text NOT NULL DEFAULT 'open',
+	merged boolean NOT NULL DEFAULT false,
+	team_id uuid REFERENCES jp_teams(id) ON DELETE SET NULL,
+	detected_team_name text NOT NULL DEFAULT '',
+	team_match_source text NOT NULL DEFAULT 'unmatched',
+	issue_key text,
+	created_at_gh timestamptz,
+	synced_at timestamptz NOT NULL DEFAULT now(),
+	UNIQUE (repo_full_name, pr_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_jp_pull_requests_repo ON jp_pull_requests(repo_full_name);
+CREATE INDEX IF NOT EXISTS idx_jp_pull_requests_team ON jp_pull_requests(team_id);
+

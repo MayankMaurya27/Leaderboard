@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { verifyHmacSha256 } from '$lib/server/auth';
 import { evaluatePrAndStoreProvisional } from '$lib/server/evaluator';
+import { upsertPulledPr, type TeamRow } from '$lib/server/pr-sync';
 import type { RequestHandler } from './$types';
 
 const ALLOWED_ACTIONS = new Set(['opened', 'reopened', 'synchronize', 'ready_for_review']);
@@ -59,9 +60,31 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ ok: true, status: 'ignored', deliveryId, eventType, action }, { status: 200 });
 	}
 
+	// Immediately record PR & categorize team into jp_pull_requests before optional Gemini evaluation.
+	const knownTeams = (
+		await locals.db.query<TeamRow>(`SELECT id::text, name, slug, leader_name FROM jp_teams`)
+	).rows;
+	const prRecord = await upsertPulledPr(
+		locals.db,
+		repoFullName ?? 'unknown/repo',
+		{
+			number: prNumber ?? 0,
+			title: typeof prObj?.title === 'string' ? prObj.title : '',
+			body: typeof prObj?.body === 'string' ? prObj.body : '',
+			html_url: prUrl,
+			state: typeof prObj?.state === 'string' ? prObj.state : 'open',
+			merged_at: typeof prObj?.merged_at === 'string' ? prObj.merged_at : null,
+			created_at: typeof prObj?.created_at === 'string' ? prObj.created_at : undefined,
+			user: prObj?.user as { login?: string } | undefined,
+			head: prObj?.head as { sha?: string; ref?: string; repo?: { full_name?: string; description?: string | null } | null } | undefined
+		},
+		knownTeams
+	);
+
 	try {
 		const result = await evaluatePrAndStoreProvisional(locals.db, {
 			prUrl,
+			teamName: prRecord.teamMatchSource === 'author_fallback' ? undefined : prRecord.teamName,
 			source: 'webhook_ai',
 			idempotencyKey: `gh:${repoFullName}:${prNumber}:${headSha ?? deliveryId}`
 		});
@@ -69,14 +92,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			`UPDATE jp_webhook_events SET status = 'processed', processed_at = now() WHERE id = $1`,
 			[eventId]
 		);
-		return json({ ok: true, status: 'processed', deliveryId, evaluation: result }, { status: 200 });
+		return json({ ok: true, status: 'processed', deliveryId, prTeam: prRecord, evaluation: result }, { status: 200 });
 	} catch (err) {
 		const msg = err instanceof Error ? err.message.slice(0, 300) : 'EVAL_FAILED';
 		await locals.db.query(
-			`UPDATE jp_webhook_events SET status = 'failed', error_summary = $1, processed_at = now() WHERE id = $2`,
+			`UPDATE jp_webhook_events SET status = 'processed_no_ai', error_summary = $1, processed_at = now() WHERE id = $2`,
 			[msg, eventId]
 		);
-		return json({ ok: true, status: 'queued_failed', deliveryId, error: msg }, { status: 200 });
+		return json({ ok: true, status: 'processed_no_ai', deliveryId, prTeam: prRecord, aiError: msg }, { status: 200 });
 	}
 };
 

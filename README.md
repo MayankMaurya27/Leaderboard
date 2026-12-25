@@ -15,9 +15,10 @@ Completely isolated from the live Cloudflare Workers deployment (`jp_*` database
   - Preview approved standings, **Publish & Show** / **Republish Snapshot** / **Hide Leaderboard**
   - View immutable snapshot history with SHA-256 checksums
   - Bulk-import teams & challenges via JSON
-- `GET /api/leaderboard` — Public JSON leaderboard (`403` when hidden)
+- `GET /api/leaderboard` — Public JSON leaderboard (`403` when hidden) — returns `perRepo`, `totalPrs`, `rankingsByPrCount`, and `scoreSnapshot`
 - `POST /api/judge/evaluate` — Protected programmatic AI evaluation endpoint
-- `POST /api/webhooks/github` — Native GitHub `pull_request` webhook (`X-Hub-Signature-256`)
+- `POST /api/webhooks/sync-repos` — Pulls all PRs across monitored GitHub repos (`GITHUB_MONITORED_REPOS`), auto-categorizes teams from PR/fork descriptions, and updates the PR-count leaderboard (`Authorization: Bearer $SYNC_WEBHOOK_SECRET` or session cookie)
+- `POST /api/webhooks/github` — Native GitHub `pull_request` webhook (`X-Hub-Signature-256`) — saves PR + team category immediately and runs AI provisional scoring
 - `POST /api/webhooks/pr-trigger` — Custom GitHub Actions trigger (`X-Signature-256` or `Authorization: Bearer`) matching `notify-pr-evaluation.yml`
 
 ## Setup & Deploy on Vercel

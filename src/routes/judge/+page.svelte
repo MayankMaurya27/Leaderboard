@@ -130,6 +130,90 @@
 		</section>
 	</div>
 
+	<!-- Synced GitHub PRs by Team -->
+	<section class="rounded-xl border border-slate-200 bg-white shadow-sm">
+		<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+			<div>
+				<h2 class="text-base font-semibold text-slate-900">GitHub Pull Requests ({data.prStats.totalPrs})</h2>
+				<p class="text-xs text-slate-500">Auto-categorized from PR description, fork description, or author handle. Reassign any team below.</p>
+			</div>
+			<form method="POST" action="?/syncRepos">
+				<button type="submit" class="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800">
+					Sync All Repos from GitHub
+				</button>
+			</form>
+		</div>
+
+		{#if data.prStats.perRepo.length > 0}
+			<div class="flex flex-wrap gap-2 border-b border-slate-100 bg-slate-50 px-5 py-2.5 text-xs">
+				{#each data.prStats.perRepo as r (r.repoFullName)}
+					<span class="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-slate-700">
+						{r.repoFullName}: <strong>{r.prCount}</strong>
+					</span>
+				{/each}
+			</div>
+		{/if}
+
+		<div class="overflow-x-auto">
+			<table class="min-w-full divide-y divide-slate-100 text-xs">
+				<thead class="bg-slate-50 text-left font-medium uppercase tracking-wider text-slate-500">
+					<tr>
+						<th class="px-4 py-2.5">Repo / PR</th>
+						<th class="px-4 py-2.5">Title &amp; Author</th>
+						<th class="px-4 py-2.5">Team (Source)</th>
+						<th class="px-4 py-2.5">Assign Team</th>
+						<th class="px-4 py-2.5 text-right">Judge</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-slate-100">
+					{#if data.pulledPrs.length === 0}
+						<tr><td colspan="5" class="px-4 py-6 text-center text-slate-500">No PRs fetched yet — click "Sync All Repos from GitHub".</td></tr>
+					{:else}
+						{#each data.pulledPrs as pr (pr.id)}
+							<tr>
+								<td class="px-4 py-2.5 whitespace-nowrap">
+									<a href={pr.prUrl} target="_blank" rel="noreferrer" class="font-medium text-blue-600 hover:underline">
+										{pr.repoFullName} #{pr.prNumber}
+									</a>
+									{#if pr.issueKey}
+										<span class="ml-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px]">{pr.issueKey}</span>
+									{/if}
+								</td>
+								<td class="px-4 py-2.5">
+									<div class="font-medium text-slate-900">{pr.title}</div>
+									<div class="text-slate-500">@{pr.authorLogin}{pr.headRepoDescription ? ` · fork: "${pr.headRepoDescription.slice(0, 40)}"` : ''}</div>
+								</td>
+								<td class="px-4 py-2.5 whitespace-nowrap">
+									<span class="font-semibold text-slate-900">{pr.detectedTeamName}</span>
+									<span class="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">{pr.teamMatchSource}</span>
+								</td>
+								<td class="px-4 py-2.5">
+									<form method="POST" action="?/assignPrTeam" class="flex items-center gap-1">
+										<input type="hidden" name="prId" value={pr.id} />
+										<select name="teamId" class="max-w-[150px] rounded border border-slate-300 bg-white px-1.5 py-1 text-xs">
+											{#each data.teams as t (t.id)}
+												<option value={t.id} selected={t.id === pr.teamId}>{t.name}</option>
+											{/each}
+										</select>
+										<button type="submit" class="rounded border border-slate-300 bg-white px-2 py-1 hover:bg-slate-50">Save</button>
+									</form>
+								</td>
+								<td class="px-4 py-2.5 text-right">
+									<form method="POST" action="?/aiJudge">
+										<input type="hidden" name="prUrl" value={pr.prUrl} />
+										<input type="hidden" name="teamId" value={pr.teamId ?? ''} />
+										<input type="hidden" name="issueKey" value={pr.issueKey ?? ''} />
+										<button type="submit" class="rounded bg-slate-900 px-2.5 py-1 text-white hover:bg-slate-800">AI Judge</button>
+									</form>
+								</td>
+							</tr>
+						{/each}
+					{/if}
+				</tbody>
+			</table>
+		</div>
+	</section>
+
 	<!-- Add Team + Leader -->
 	<section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
 		<h2 class="text-base font-semibold text-slate-900">Add / Update Team</h2>

@@ -9,7 +9,8 @@
 		"preview": "vite preview",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"db:init": "node scripts/init-db.mjs",
-		"sync:mantrastra": "node scripts/sync-from-mantrastra.mjs"
+		"sync:mantrastra": "node scripts/sync-from-mantrastra.mjs",
+		"sync:prs": "node scripts/sync-github-prs.mjs"
 	},
 	"dependencies": {
 		"pg": "^8.16.3",

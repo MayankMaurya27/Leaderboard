@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import { requireJudgePage } from '$lib/server/auth';
 import { evaluatePrAndStoreProvisional } from '$lib/server/evaluator';
+import { getPrLeaderboardStats, syncAllMonitoredRepos } from '$lib/server/pr-sync';
 import { slugifyTeamName } from '$lib/ranking';
 import {
 	aiJudgeRequestSchema,
@@ -15,10 +16,10 @@ export const load: PageServerLoad = async ({ locals, setHeaders }) => {
 	requireJudgePage(locals, '/judge');
 	setHeaders({ 'Cache-Control': 'no-store' });
 	if (!locals.db) {
-		return { dbConfigured: false, teams: [], challenges: [], evaluations: [] };
+		return { dbConfigured: false, teams: [], challenges: [], evaluations: [], pulledPrs: [], prStats: { totalPrs: 0, perRepo: [], rankings: [] } };
 	}
 
-	const [teamsRes, challengesRes, evalsRes] = await Promise.all([
+	const [teamsRes, challengesRes, evalsRes, pulledRes, prStats] = await Promise.all([
 		locals.db.query<{ id: string; name: string; leader_name: string }>(
 			`SELECT id::text, name, leader_name FROM jp_teams WHERE is_active = true ORDER BY lower(name) ASC`
 		),
@@ -70,7 +71,29 @@ export const load: PageServerLoad = async ({ locals, setHeaders }) => {
 				CASE e.status WHEN 'provisional' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,
 				e.created_at DESC
 			LIMIT 200
-		`)
+		`),
+		locals.db.query<{
+			id: string;
+			repo_full_name: string;
+			pr_number: number;
+			pr_url: string;
+			title: string;
+			author_login: string;
+			state: string;
+			team_id: string | null;
+			detected_team_name: string;
+			team_match_source: string;
+			head_repo_description: string;
+			issue_key: string | null;
+		}>(`
+			SELECT
+				id::text, repo_full_name, pr_number, pr_url, title, author_login, state,
+				team_id::text, detected_team_name, team_match_source, head_repo_description, issue_key
+			FROM jp_pull_requests
+			ORDER BY created_at_gh DESC NULLS LAST, synced_at DESC
+			LIMIT 250
+		`),
+		getPrLeaderboardStats(locals.db)
 	]);
 
 	return {
@@ -102,11 +125,58 @@ export const load: PageServerLoad = async ({ locals, setHeaders }) => {
 			rationale: r.rationale,
 			reviewedBy: r.reviewed_by,
 			createdAt: r.created_at.toISOString()
-		}))
+		})),
+		pulledPrs: pulledRes.rows.map((r) => ({
+			id: r.id,
+			repoFullName: r.repo_full_name,
+			prNumber: r.pr_number,
+			prUrl: r.pr_url,
+			title: r.title,
+			authorLogin: r.author_login,
+			state: r.state,
+			teamId: r.team_id,
+			detectedTeamName: r.detected_team_name,
+			teamMatchSource: r.team_match_source,
+			headRepoDescription: r.head_repo_description,
+			issueKey: r.issue_key
+		})),
+		prStats
 	};
 };
 
 export const actions: Actions = {
+	syncRepos: async ({ locals }) => {
+		requireJudgePage(locals, '/judge');
+		if (!locals.db) return fail(503, { error: 'Database not configured.' });
+		const res = await syncAllMonitoredRepos(locals.db);
+		const errs = res.perRepo.filter((r) => r.error).map((r) => `${r.repo}: ${r.error}`);
+		return {
+			success: `Synced ${res.totalFetched} PR(s) across ${res.reposScanned} repos.${errs.length ? ` Warnings: ${errs.join('; ')}` : ''}`
+		};
+	},
+
+	assignPrTeam: async ({ request, locals }) => {
+		requireJudgePage(locals, '/judge');
+		if (!locals.db) return fail(503, { error: 'Database not configured.' });
+		const fd = await request.formData();
+		const prId = String(fd.get('prId') ?? '');
+		const teamId = String(fd.get('teamId') ?? '');
+		if (!prId || !teamId) return fail(400, { error: 'Select a valid PR and team.' });
+		const teamRes = await locals.db.query<{ id: string; name: string }>(
+			`SELECT id::text, name FROM jp_teams WHERE id = $1 LIMIT 1`,
+			[teamId]
+		);
+		const team = teamRes.rows[0];
+		if (!team) return fail(404, { error: 'Team not found.' });
+		await locals.db.query(
+			`UPDATE jp_pull_requests
+			 SET team_id = $1, detected_team_name = $2, team_match_source = 'manual'
+			 WHERE id = $3`,
+			[team.id, team.name, prId]
+		);
+		return { success: `Assigned PR to team "${team.name}".` };
+	},
+
 	addTeam: async ({ request, locals }) => {
 		requireJudgePage(locals, '/judge');
 		if (!locals.db) return fail(503, { error: 'Database not configured.' });
